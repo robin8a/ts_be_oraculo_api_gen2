@@ -61,11 +61,13 @@ API name: `OraculoApi` (`amplify/data/resource.ts`).
 
 | Mode | Client `authMode` | Operations |
 |---|---|---|
-| Cognito user pool (default) | `userPool` | create, read, update, delete |
-| API key | `apiKey` | read. `SatelliteTopology` also allows create, for the seed script |
-| IAM | `iam` | enabled for the Amplify console |
+| Cognito user pool (default) | `userPool` | create, read, update, delete. `AnalysisQuota` and `TokenUsage` are read only |
+| API key | `apiKey` | read, except `AnalysisQuota` and `TokenUsage`. `SatelliteTopology` also allows create, for the seed script |
+| IAM | `iam` | the Amplify console and the Oraculo FastAPI backend |
 
 The API key expires 365 days after each deploy. Redeploy to extend it.
+
+The FastAPI backend (`geoMapasDocker`) signs its requests with an IAM user. `amplify/backend.ts` grants `appsync:GraphQL` on this API to every user in `API_SERVICE_IAM_USERS` (currently `ts_oraculo_mauricio`). Add the IAM user of each environment that runs the backend. It is the only writer of `AnalysisQuota` and `TokenUsage`, and it reads and writes `Analysis` and `AnalysisState`.
 
 `Project.id` and `Workspace.id` are shared across apps. Set `id` on create to that shared value.
 
@@ -74,14 +76,17 @@ The diagram lists both `project: String` and `project: Project` on Workspace. Th
 | Model | Relationships |
 |---|---|
 | User | `userWorkspace` → UserWorkspace |
-| UserWorkspace | `userOwner` → User, `workspace` → Workspace |
+| UserWorkspace | `userOwner` → User, `workspace` → Workspace. `role`: OWNER/EDITOR/VIEWER |
 | Project | `workspaces` → Workspace. Also `trees` and `topologies` (JSON) |
-| Workspace | `project` → Project, `userWorkspace`, `analyses` |
-| Analysis | `workspace` → Workspace, `satelliteTopologyAnalyses`. `type`: `SATELLITE`, `AI_MANAGER` |
+| Workspace | `project` → Project, `userWorkspace`, `analyses`. `is_public` |
+| Analysis | `workspace` → Workspace (optional), `states` → AnalysisState, `satelliteTopologyAnalyses`. `type`: `SATELLITE`, `AI_MANAGER`. Also holds `parameters`, `result`, the `model_*` fields, `projectId`, and the external request ids |
+| AnalysisState | `analysis` → Analysis. One row per status change: `status`, `date`, `username`, `observations`, `actor_type` |
 | SatelliteTopology | self parent/children, `satelliteTopologyModelsAs`, `satelliteTopologyAnalyses`. `type`: `SATELLITE_BAND` |
 | SatelliteTopologyModelAI | `satelliteTopology` + `modelAI` |
 | ModelAI | self parent/children, `satelliteTopologyModels`, `satelliteTopologyAnalyses` |
 | SatelliteTopologyAnalysis | `satelliteTopology` + `analysis` + `modelAI` |
+| AnalysisQuota | `groupName`, `monthlyLimit` (-1 unlimited), `active`. Written only by the backend IAM user |
+| TokenUsage | per-step token spend. Indexed by `username` / `groupName`. Written only by the backend IAM user |
 
 ## Storage
 

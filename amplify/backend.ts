@@ -1,5 +1,5 @@
 import { defineBackend } from '@aws-amplify/backend';
-import { Effect, Policy, PolicyStatement } from 'aws-cdk-lib/aws-iam';
+import { Effect, Policy, PolicyStatement, User } from 'aws-cdk-lib/aws-iam';
 import { Bucket } from 'aws-cdk-lib/aws-s3';
 import { auth } from './auth/resource';
 import { data } from './data/resource';
@@ -66,3 +66,27 @@ const modelsBucketPolicy = new Policy(backend.stack, 'OraculoModelsAuthPolicy', 
 backend.auth.resources.authenticatedUserIamRole.attachInlinePolicy(
   modelsBucketPolicy,
 );
+
+// IAM users the FastAPI backend (geoMapasDocker) signs its AppSync requests with.
+// IAM principals bypass the model auth rules, so this is the only writer of
+// TokenUsage / AnalysisQuota and the writer of Analysis / AnalysisState.
+// Add the IAM user of every environment that runs the backend (DNT_AWS_ACCESS_KEY_ID).
+const API_SERVICE_IAM_USERS = ['ts_oraculo_mauricio'];
+
+const apiServicePolicy = new Policy(backend.stack, 'OraculoApiServicePolicy', {
+  statements: [
+    new PolicyStatement({
+      effect: Effect.ALLOW,
+      actions: ['appsync:GraphQL'],
+      resources: [`${backend.data.resources.graphqlApi.arn}/*`],
+    }),
+  ],
+});
+
+API_SERVICE_IAM_USERS.forEach((userName) => {
+  User.fromUserName(
+    backend.stack,
+    `OraculoApiServiceUser-${userName}`,
+    userName,
+  ).attachInlinePolicy(apiServicePolicy);
+});
